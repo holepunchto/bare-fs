@@ -1,4 +1,3 @@
-const FIFO = require('fast-fifo')
 const EventEmitter = require('bare-events')
 const path = require('bare-path')
 const { isURL, fileURLToPath } = require('bare-url')
@@ -6,6 +5,7 @@ const { Readable, Writable } = require('bare-stream')
 const binding = require('./binding')
 const constants = require('./lib/constants')
 const FileError = require('./lib/errors')
+const Queue = require('./lib/queue')
 
 const isWindows = Bare.platform === 'win32'
 
@@ -2250,7 +2250,7 @@ class Dir {
 
     this._encoding = encoding
     this._capacity = bufferSize
-    this._buffer = new FIFO()
+    this._buffer = new Queue()
     this._ended = false
     this._handle = handle
   }
