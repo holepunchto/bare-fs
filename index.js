@@ -2163,6 +2163,44 @@ function watch(filepath, opts, cb) {
   return new Watcher(filepath, opts, cb)
 }
 
+const statWatchers = new Map()
+
+function watchFile(filepath, opts, cb) {
+  if (typeof opts === 'function') {
+    cb = opts
+    opts = {}
+  }
+
+  if (!opts) opts = {}
+
+  filepath = path.resolve(toPath(filepath))
+
+  let watcher = statWatchers.get(filepath)
+
+  if (watcher === undefined) {
+    watcher = new StatWatcher(filepath, opts)
+
+    statWatchers.set(filepath, watcher)
+  }
+
+  watcher.on('change', cb)
+
+  return watcher
+}
+
+function unwatchFile(filepath, cb) {
+  filepath = path.resolve(toPath(filepath))
+
+  const watcher = statWatchers.get(filepath)
+
+  if (watcher === undefined) return
+
+  if (cb) watcher.off('change', cb)
+  else watcher.removeAllListeners('change')
+
+  if (watcher.listenerCount('change') === 0) watcher.close()
+}
+
 class Stats {
   constructor(
     dev,
@@ -2726,6 +2764,56 @@ class Watcher extends EventEmitter {
   }
 }
 
+class StatWatcher extends EventEmitter {
+  constructor(path, opts = {}) {
+    const { persistent = true, interval = 5007 } = opts
+
+    super()
+
+    this._path = path
+    this._closed = false
+    this._handle = binding.statWatcherInit(this, this._onchange, this._onclose)
+
+    try {
+      binding.statWatcherStart(this._handle, toNamespacedPath(path), interval)
+    } catch (err) {
+      this.close()
+      throw err
+    }
+
+    if (!persistent) this.unref()
+  }
+
+  close() {
+    if (this._closed) return
+    this._closed = true
+
+    if (statWatchers.get(this._path) === this) statWatchers.delete(this._path)
+
+    binding.statWatcherClose(this._handle)
+  }
+
+  ref() {
+    if (this._handle) binding.statWatcherRef(this._handle)
+    return this
+  }
+
+  unref() {
+    if (this._handle) binding.statWatcherUnref(this._handle)
+    return this
+  }
+
+  _onchange(curr, prev) {
+    this.emit('change', new Stats(...curr), new Stats(...prev))
+  }
+
+  _onclose() {
+    this._handle = null
+
+    this.emit('close')
+  }
+}
+
 exports.access = access
 exports.appendFile = appendFile
 exports.chmod = chmod
@@ -2763,8 +2851,10 @@ exports.statfs = statfs
 exports.symlink = symlink
 exports.truncate = truncate
 exports.unlink = unlink
+exports.unwatchFile = unwatchFile
 exports.utimes = utimes
 exports.watch = watch
+exports.watchFile = watchFile
 exports.write = write
 exports.writeFile = writeFile
 exports.writev = writev
@@ -2818,6 +2908,7 @@ exports.StatFs = StatFs
 exports.Dir = Dir
 exports.Dirent = Dirent
 exports.Watcher = Watcher
+exports.StatWatcher = StatWatcher
 
 exports.ReadStream = FileReadStream
 

@@ -1662,6 +1662,95 @@ test('watch, missing path during teardown', (t) => {
   t.pass('thread torn down without crashing')
 })
 
+test('watchFile', async (t) => {
+  t.plan(5)
+
+  const file = await withFile(t, 'test/fixtures/foo.txt')
+
+  const watcher = fs.watchFile(file, { interval: 50 }, (curr, prev) => {
+    t.ok(curr instanceof fs.Stats)
+    t.ok(prev instanceof fs.Stats)
+    t.is(prev.size, 0)
+    t.is(curr.size, 3)
+
+    fs.unwatchFile(file)
+  })
+
+  watcher.on('close', () => t.pass('closed'))
+
+  setTimeout(() => fs.writeFileSync(file, 'foo'), 200)
+})
+
+test('watchFile, missing path', (t) => {
+  t.plan(3)
+
+  const file = 'test/fixtures/does-not-exist'
+
+  fs.watchFile(file, { interval: 50 }, (curr, prev) => {
+    t.is(curr.size, 0)
+    t.is(curr.mtimeMs, 0)
+    t.is(prev.mtimeMs, 0)
+
+    fs.unwatchFile(file)
+  })
+})
+
+test('watchFile, same path', async (t) => {
+  t.plan(2)
+
+  const file = await withFile(t, 'test/fixtures/foo.txt')
+
+  const a = fs.watchFile(file, () => {})
+  const b = fs.watchFile(path.resolve(file), () => {})
+
+  t.is(a, b)
+
+  a.on('close', () => t.pass('closed'))
+
+  fs.unwatchFile(file)
+})
+
+test('unwatchFile, single listener', async (t) => {
+  t.plan(3)
+
+  const file = await withFile(t, 'test/fixtures/foo.txt')
+
+  const a = () => {}
+  const b = () => {}
+
+  const watcher = fs.watchFile(file, a)
+
+  fs.watchFile(file, b)
+
+  watcher.on('close', () => t.pass('closed'))
+
+  fs.unwatchFile(file, a)
+
+  t.alike(watcher.listeners('change'), [b])
+
+  fs.unwatchFile(file, b)
+
+  t.is(watcher.listenerCount('change'), 0)
+})
+
+test('unwatchFile, not watched', (t) => {
+  t.execution(() => fs.unwatchFile('test/fixtures/does-not-exist'))
+})
+
+test('watchFile, path with null byte', (t) => {
+  t.exception.all(() => fs.watchFile('test/fixtures\0/does-not-exist', () => {}), TypeError)
+})
+
+test('watchFile, during teardown', (t) => {
+  t.plan(1)
+
+  const thread = new Thread(require.resolve('./test/threads/watch-file'))
+
+  thread.join()
+
+  t.pass('thread torn down without crashing')
+})
+
 async function withFile(t, path, data = Buffer.alloc(0), opts = {}) {
   if (data) await fs.promises.writeFile(path, data, opts)
 
