@@ -2181,6 +2181,8 @@ function watchFile(filepath, opts, cb) {
     watcher = new StatWatcher(filepath, opts)
 
     statWatchers.set(filepath, watcher)
+  } else {
+    watcher._addRef()
   }
 
   watcher.on('change', cb)
@@ -2195,10 +2197,18 @@ function unwatchFile(filepath, cb) {
 
   if (watcher === undefined) return
 
-  if (cb) watcher.off('change', cb)
-  else watcher.removeAllListeners('change')
+  if (cb) {
+    const count = watcher.listenerCount('change')
 
-  if (watcher.listenerCount('change') === 0) watcher.close()
+    watcher.off('change', cb)
+
+    if (watcher.listenerCount('change') < count) watcher._removeRef()
+  } else {
+    watcher.removeAllListeners('change')
+    watcher._removeAllRefs()
+  }
+
+  if (watcher.listenerCount('change') === 0) watcher.stop()
 }
 
 class Stats {
@@ -2771,22 +2781,24 @@ class StatWatcher extends EventEmitter {
     super()
 
     this._path = path
-    this._closed = false
+    this._stopped = false
+    this._refs = 1
+    this._maxRefs = 1
     this._handle = binding.statWatcherInit(this, this._onchange, this._onclose)
 
     try {
       binding.statWatcherStart(this._handle, toNamespacedPath(path), interval)
     } catch (err) {
-      this.close()
+      this.stop()
       throw err
     }
 
     if (!persistent) this.unref()
   }
 
-  close() {
-    if (this._closed) return
-    this._closed = true
+  stop() {
+    if (this._stopped) return
+    this._stopped = true
 
     if (statWatchers.get(this._path) === this) statWatchers.delete(this._path)
 
@@ -2794,13 +2806,31 @@ class StatWatcher extends EventEmitter {
   }
 
   ref() {
-    if (this._handle) binding.statWatcherRef(this._handle)
+    if (this._refs === this._maxRefs) return this
+    if (this._handle && this._refs++ === 0) binding.statWatcherRef(this._handle)
     return this
   }
 
   unref() {
-    if (this._handle) binding.statWatcherUnref(this._handle)
+    if (this._refs === 0) return this
+    if (this._handle && --this._refs === 0) binding.statWatcherUnref(this._handle)
     return this
+  }
+
+  _addRef() {
+    this._refs++
+    this._maxRefs++
+  }
+
+  _removeRef() {
+    this._maxRefs--
+    this.unref()
+  }
+
+  _removeAllRefs() {
+    this._refs = 0
+    this._maxRefs = 0
+    if (this._handle) binding.statWatcherUnref(this._handle)
   }
 
   _onchange(curr, prev) {
@@ -2810,7 +2840,7 @@ class StatWatcher extends EventEmitter {
   _onclose() {
     this._handle = null
 
-    this.emit('close')
+    this.emit('stop')
   }
 }
 

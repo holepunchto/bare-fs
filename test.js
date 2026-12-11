@@ -1665,9 +1665,17 @@ test('watch, missing path during teardown', (t) => {
 test('watchFile', async (t) => {
   t.plan(5)
 
-  const file = await withFile(t, 'test/fixtures/foo.txt')
+  const file = await withFile(t, 'test/fixtures/foo.txt', null)
+
+  let created = false
 
   const watcher = fs.watchFile(file, { interval: 50 }, (curr, prev) => {
+    if (!created) {
+      created = true
+      fs.writeFileSync(file, 'foo')
+      return
+    }
+
     t.ok(curr instanceof fs.Stats)
     t.ok(prev instanceof fs.Stats)
     t.is(prev.size, 0)
@@ -1676,9 +1684,7 @@ test('watchFile', async (t) => {
     fs.unwatchFile(file)
   })
 
-  watcher.on('close', () => t.pass('closed'))
-
-  setTimeout(() => fs.writeFileSync(file, 'foo'), 200)
+  watcher.on('stop', () => t.pass('stopped'))
 })
 
 test('watchFile, missing path', (t) => {
@@ -1705,7 +1711,7 @@ test('watchFile, same path', async (t) => {
 
   t.is(a, b)
 
-  a.on('close', () => t.pass('closed'))
+  a.on('stop', () => t.pass('stopped'))
 
   fs.unwatchFile(file)
 })
@@ -1722,7 +1728,7 @@ test('unwatchFile, single listener', async (t) => {
 
   fs.watchFile(file, b)
 
-  watcher.on('close', () => t.pass('closed'))
+  watcher.on('stop', () => t.pass('stopped'))
 
   fs.unwatchFile(file, a)
 
@@ -1741,10 +1747,33 @@ test('watchFile, path with null byte', (t) => {
   t.exception.all(() => fs.watchFile('test/fixtures\0/does-not-exist', () => {}), TypeError)
 })
 
+test('watchFile, unref with multiple listeners', async (t) => {
+  const file = await withFile(t, 'test/fixtures/foo.txt')
+  const marker = await withFile(t, 'test/fixtures/marker', null)
+
+  const thread = new Thread(require.resolve('./test/threads/watch-file-ref'), {
+    data: { file, marker }
+  })
+
+  thread.join()
+
+  t.ok(fs.existsSync(marker), 'watcher kept the thread alive')
+})
+
 test('watchFile, during teardown', (t) => {
   t.plan(1)
 
   const thread = new Thread(require.resolve('./test/threads/watch-file'))
+
+  thread.join()
+
+  t.pass('thread torn down without crashing')
+})
+
+test('watchFile, persistent during teardown', (t) => {
+  t.plan(1)
+
+  const thread = new Thread(require.resolve('./test/threads/watch-file-persistent'))
 
   thread.join()
 

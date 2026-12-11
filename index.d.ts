@@ -296,12 +296,12 @@ export interface StatWatcherOptions {
 export interface StatWatcherEvents extends EventMap {
   change: [curr: Stats, prev: Stats]
   /** Emitted once the watcher has stopped watching. */
-  close: []
+  stop: []
 }
 
 export interface StatWatcher extends EventEmitter<StatWatcherEvents> {
-  /** Stop watching for further changes. Once closed, a `close` event is emitted. */
-  close(): void
+  /** Stop watching for further changes. Once stopped, a `stop` event is emitted. */
+  stop(): void
   /** Prevent the event loop from exiting while the watcher is active. */
   ref(): this
   /** Allow the event loop to exit even if the watcher is still active. */
@@ -1404,7 +1404,7 @@ export function watchFile(filepath: Path, cb: (curr: Stats, prev: Stats) => void
 
 /**
  * Stop watching a file for changes. If `cb` is specified only that listener is removed, otherwise
- * all listeners are removed. The `StatWatcher` is closed once it has no listeners left.
+ * all listeners are removed. The `StatWatcher` is stopped once it has no listeners left.
  * @param cb - A listener previously passed to `fs.watchFile()`.
  */
 export function unwatchFile(filepath: Path, cb?: (curr: Stats, prev: Stats) => void): void
