@@ -3298,6 +3298,9 @@ bare_fs_exports(js_env_t *env, js_value_t *exports) {
   V(UV_DIRENT_CHAR)
   V(UV_DIRENT_BLOCK)
 
+  V(UV_FS_O_EXCL)
+  V(UV_FS_O_SYNC)
+
   V(UV_FS_COPYFILE_EXCL)
   V(UV_FS_COPYFILE_FICLONE)
   V(UV_FS_COPYFILE_FICLONE_FORCE)

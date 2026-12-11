@@ -50,6 +50,49 @@ test('open + close sync', async (t) => {
   t.pass()
 })
 
+test('open, exclusive flag on existing file', async (t) => {
+  const file = await withFile(t, 'test/fixtures/foo.txt', 'foo\n')
+
+  for (const flag of ['wx', 'xw', 'wx+', 'xw+', 'ax', 'xa', 'ax+', 'xa+']) {
+    try {
+      fs.closeSync(fs.openSync(file, flag))
+      t.fail(`${flag} opened an existing file`)
+    } catch (err) {
+      t.is(err.code, 'EEXIST', flag)
+    }
+  }
+
+  t.is(fs.readFileSync(file, 'utf8'), 'foo\n')
+})
+
+test('open, exclusive flag on dangling symlink', { skip: isWindows }, async (t) => {
+  const link = await withSymlink(t, 'test/fixtures/foo-link', 'foo')
+
+  t.teardown(() => fs.promises.rm('test/fixtures/foo', { force: true }))
+
+  try {
+    fs.closeSync(fs.openSync(link, 'wx'))
+    t.fail('wx opened through a dangling symlink')
+  } catch (err) {
+    t.is(err.code, 'EEXIST')
+  }
+
+  t.absent(fs.existsSync('test/fixtures/foo'), 'nothing written through the symlink')
+})
+
+test('writeFile, exclusive flag on existing file', async (t) => {
+  const file = await withFile(t, 'test/fixtures/foo.txt', 'foo\n')
+
+  await t.exception(fs.promises.writeFile(file, 'bar\n', { flag: 'wx' }), /EEXIST/)
+  t.exception(() => fs.writeFileSync(file, 'bar\n', { flag: 'wx' }), /EEXIST/)
+  t.is(fs.readFileSync(file, 'utf8'), 'foo\n')
+})
+
+test('constants, exclusive and synchronous open flags', (t) => {
+  t.ok(fs.constants.O_EXCL > 0, 'O_EXCL is a bit')
+  t.ok(fs.constants.O_SYNC > 0, 'O_SYNC is a bit')
+})
+
 test('open, path with null byte', async (t) => {
   const file = await withFile(t, 'test/fixtures/foo.txt')
 
