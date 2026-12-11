@@ -6,6 +6,8 @@ declare const constants: {
   O_CREAT: number
   O_TRUNC: number
   O_APPEND: number
+  O_EXCL: number
+  O_SYNC: number
 
   F_OK: number
   R_OK: number
