@@ -89,8 +89,8 @@ test('writeFile, exclusive flag on existing file', async (t) => {
 })
 
 test('constants, exclusive and synchronous open flags', (t) => {
-  t.is(typeof fs.constants.O_EXCL, 'number')
-  t.is(typeof fs.constants.O_SYNC, 'number')
+  t.ok(fs.constants.O_EXCL > 0, 'O_EXCL is a bit')
+  t.ok(fs.constants.O_SYNC > 0, 'O_SYNC is a bit')
 })
 
 test('open, path with null byte', async (t) => {
