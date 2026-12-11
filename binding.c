@@ -45,6 +45,20 @@ typedef struct {
   js_deferred_teardown_t *teardown;
 } bare_fs_watcher_t;
 
+typedef struct {
+  uv_fs_poll_t handle;
+
+  js_env_t *env;
+  js_ref_t *ctx;
+  js_ref_t *on_change;
+  js_ref_t *on_close;
+
+  bool exiting;
+  bool closing;
+
+  js_deferred_teardown_t *teardown;
+} bare_fs_stat_watcher_t;
+
 typedef uv_dirent_t bare_fs_dirent_t;
 
 enum {
@@ -295,21 +309,9 @@ bare_fs_request_reset(js_env_t *env, js_callback_info_t *info) {
   return NULL;
 }
 
-static js_value_t *
-bare_fs_request_result_stat(js_env_t *env, js_callback_info_t *info) {
+static inline js_value_t *
+bare_fs__create_stat(js_env_t *env, const uv_stat_t *stat) {
   int err;
-
-  size_t argc = 1;
-  js_value_t *argv[1];
-
-  err = js_get_callback_info(env, info, &argc, argv, NULL, NULL);
-  assert(err == 0);
-
-  assert(argc == 1);
-
-  bare_fs_req_t *req;
-  err = js_get_arraybuffer_info(env, argv[0], (void **) &req, NULL);
-  assert(err == 0);
 
   js_value_t *result;
   err = js_create_array_with_length(env, 14, &result);
@@ -320,7 +322,7 @@ bare_fs_request_result_stat(js_env_t *env, js_callback_info_t *info) {
 #define V(property) \
   { \
     js_value_t *value; \
-    err = js_create_int64(env, req->handle.statbuf.st_##property, &value); \
+    err = js_create_int64(env, stat->st_##property, &value); \
     assert(err == 0); \
 \
     err = js_set_element(env, result, i++, value); \
@@ -340,7 +342,7 @@ bare_fs_request_result_stat(js_env_t *env, js_callback_info_t *info) {
 
 #define V(property) \
   { \
-    uv_timespec_t time = req->handle.statbuf.st_##property; \
+    uv_timespec_t time = stat->st_##property; \
 \
     js_value_t *value; \
     err = js_create_int64(env, (int64_t) time.tv_sec * 1000 + time.tv_nsec / 1000000, &value); \
@@ -356,6 +358,25 @@ bare_fs_request_result_stat(js_env_t *env, js_callback_info_t *info) {
 #undef V
 
   return result;
+}
+
+static js_value_t *
+bare_fs_request_result_stat(js_env_t *env, js_callback_info_t *info) {
+  int err;
+
+  size_t argc = 1;
+  js_value_t *argv[1];
+
+  err = js_get_callback_info(env, info, &argc, argv, NULL, NULL);
+  assert(err == 0);
+
+  assert(argc == 1);
+
+  bare_fs_req_t *req;
+  err = js_get_arraybuffer_info(env, argv[0], (void **) &req, NULL);
+  assert(err == 0);
+
+  return bare_fs__create_stat(env, &req->handle.statbuf);
 }
 
 static js_value_t *
@@ -2838,6 +2859,257 @@ bare_fs_watcher_unref(js_env_t *env, js_callback_info_t *info) {
   return NULL;
 }
 
+static void
+bare_fs__on_stat_watcher_change(uv_fs_poll_t *handle, int status, const uv_stat_t *prev, const uv_stat_t *curr) {
+  int err;
+
+  bare_fs_stat_watcher_t *watcher = (bare_fs_stat_watcher_t *) handle;
+
+  if (watcher->exiting) return;
+
+  js_env_t *env = watcher->env;
+
+  js_handle_scope_t *scope;
+  err = js_open_handle_scope(env, &scope);
+  assert(err == 0);
+
+  js_value_t *ctx;
+  err = js_get_reference_value(env, watcher->ctx, &ctx);
+  assert(err == 0);
+
+  js_value_t *on_change;
+  err = js_get_reference_value(env, watcher->on_change, &on_change);
+  assert(err == 0);
+
+  js_value_t *args[2];
+
+  args[0] = bare_fs__create_stat(env, curr);
+  args[1] = bare_fs__create_stat(env, prev);
+
+  err = js_call_function(env, ctx, on_change, 2, args, NULL);
+  (void) err;
+
+  err = js_close_handle_scope(env, scope);
+  assert(err == 0);
+}
+
+static void
+bare_fs__on_stat_watcher_close(uv_handle_t *handle) {
+  int err;
+
+  bare_fs_stat_watcher_t *watcher = (bare_fs_stat_watcher_t *) handle;
+
+  js_env_t *env = watcher->env;
+
+  js_deferred_teardown_t *teardown = watcher->teardown;
+
+  if (watcher->exiting) {
+    err = js_delete_reference(env, watcher->on_change);
+    assert(err == 0);
+
+    err = js_delete_reference(env, watcher->on_close);
+    assert(err == 0);
+
+    err = js_delete_reference(env, watcher->ctx);
+    assert(err == 0);
+  } else {
+    js_handle_scope_t *scope;
+    err = js_open_handle_scope(env, &scope);
+    assert(err == 0);
+
+    js_value_t *ctx;
+    err = js_get_reference_value(env, watcher->ctx, &ctx);
+    assert(err == 0);
+
+    js_value_t *on_close;
+    err = js_get_reference_value(env, watcher->on_close, &on_close);
+    assert(err == 0);
+
+    err = js_delete_reference(env, watcher->on_change);
+    assert(err == 0);
+
+    err = js_delete_reference(env, watcher->on_close);
+    assert(err == 0);
+
+    err = js_delete_reference(env, watcher->ctx);
+    assert(err == 0);
+
+    err = js_call_function(env, ctx, on_close, 0, NULL, NULL);
+    (void) err;
+
+    err = js_close_handle_scope(env, scope);
+    assert(err == 0);
+  }
+
+  err = js_finish_deferred_teardown_callback(teardown);
+  assert(err == 0);
+}
+
+static void
+bare_fs__on_stat_watcher_teardown(js_deferred_teardown_t *handle, void *data) {
+  bare_fs_stat_watcher_t *watcher = (bare_fs_stat_watcher_t *) data;
+
+  watcher->exiting = true;
+
+  if (watcher->closing) return;
+
+  uv_close((uv_handle_t *) &watcher->handle, bare_fs__on_stat_watcher_close);
+}
+
+static js_value_t *
+bare_fs_stat_watcher_init(js_env_t *env, js_callback_info_t *info) {
+  int err;
+
+  size_t argc = 3;
+  js_value_t *argv[3];
+
+  err = js_get_callback_info(env, info, &argc, argv, NULL, NULL);
+  assert(err == 0);
+
+  assert(argc == 3);
+
+  js_value_t *result;
+
+  bare_fs_stat_watcher_t *watcher;
+  err = js_create_arraybuffer(env, sizeof(bare_fs_stat_watcher_t), (void **) &watcher, &result);
+  assert(err == 0);
+
+  uv_loop_t *loop;
+  err = js_get_env_loop(env, &loop);
+  assert(err == 0);
+
+  err = uv_fs_poll_init(loop, &watcher->handle);
+
+  if (err < 0) {
+    err = js_throw_error(env, uv_err_name(err), uv_strerror(err));
+    assert(err == 0);
+
+    return NULL;
+  }
+
+  watcher->env = env;
+  watcher->closing = false;
+  watcher->exiting = false;
+
+  err = js_create_reference(env, argv[0], 1, &watcher->ctx);
+  assert(err == 0);
+
+  err = js_create_reference(env, argv[1], 1, &watcher->on_change);
+  assert(err == 0);
+
+  err = js_create_reference(env, argv[2], 1, &watcher->on_close);
+  assert(err == 0);
+
+  err = js_add_deferred_teardown_callback(env, bare_fs__on_stat_watcher_teardown, (void *) watcher, &watcher->teardown);
+  assert(err == 0);
+
+  return result;
+}
+
+static js_value_t *
+bare_fs_stat_watcher_start(js_env_t *env, js_callback_info_t *info) {
+  int err;
+
+  size_t argc = 3;
+  js_value_t *argv[3];
+
+  err = js_get_callback_info(env, info, &argc, argv, NULL, NULL);
+  assert(err == 0);
+
+  assert(argc == 3);
+
+  bare_fs_stat_watcher_t *watcher;
+  err = js_get_arraybuffer_info(env, argv[0], (void **) &watcher, NULL);
+  assert(err == 0);
+
+  bare_fs_path_buffer_t path_buffer;
+  utf8_t *path = bare_fs__get_path(env, argv[1], path_buffer);
+  if (path == NULL) return NULL;
+
+  uint32_t interval;
+  err = js_get_value_uint32(env, argv[2], &interval);
+  assert(err == 0);
+
+  err = uv_fs_poll_start(&watcher->handle, bare_fs__on_stat_watcher_change, (char *) path, interval);
+
+  bare_fs__free_path(path, path_buffer);
+
+  if (err < 0) {
+    err = js_throw_error(env, uv_err_name(err), uv_strerror(err));
+    assert(err == 0);
+  }
+
+  return NULL;
+}
+
+static js_value_t *
+bare_fs_stat_watcher_close(js_env_t *env, js_callback_info_t *info) {
+  int err;
+
+  size_t argc = 1;
+  js_value_t *argv[1];
+
+  err = js_get_callback_info(env, info, &argc, argv, NULL, NULL);
+  assert(err == 0);
+
+  assert(argc == 1);
+
+  bare_fs_stat_watcher_t *watcher;
+  err = js_get_arraybuffer_info(env, argv[0], (void **) &watcher, NULL);
+  assert(err == 0);
+
+  err = uv_fs_poll_stop(&watcher->handle);
+  assert(err == 0);
+
+  watcher->closing = true;
+
+  uv_close((uv_handle_t *) &watcher->handle, bare_fs__on_stat_watcher_close);
+
+  return NULL;
+}
+
+static js_value_t *
+bare_fs_stat_watcher_ref(js_env_t *env, js_callback_info_t *info) {
+  int err;
+
+  size_t argc = 1;
+  js_value_t *argv[1];
+
+  err = js_get_callback_info(env, info, &argc, argv, NULL, NULL);
+  assert(err == 0);
+
+  assert(argc == 1);
+
+  bare_fs_stat_watcher_t *watcher;
+  err = js_get_arraybuffer_info(env, argv[0], (void **) &watcher, NULL);
+  assert(err == 0);
+
+  uv_ref((uv_handle_t *) &watcher->handle);
+
+  return NULL;
+}
+
+static js_value_t *
+bare_fs_stat_watcher_unref(js_env_t *env, js_callback_info_t *info) {
+  int err;
+
+  size_t argc = 1;
+  js_value_t *argv[1];
+
+  err = js_get_callback_info(env, info, &argc, argv, NULL, NULL);
+  assert(err == 0);
+
+  assert(argc == 1);
+
+  bare_fs_stat_watcher_t *watcher;
+  err = js_get_arraybuffer_info(env, argv[0], (void **) &watcher, NULL);
+  assert(err == 0);
+
+  uv_unref((uv_handle_t *) &watcher->handle);
+
+  return NULL;
+}
+
 static js_value_t *
 bare_fs_exports(js_env_t *env, js_value_t *exports) {
   int err;
@@ -2937,6 +3209,12 @@ bare_fs_exports(js_env_t *env, js_value_t *exports) {
   V("watcherClose", bare_fs_watcher_close)
   V("watcherRef", bare_fs_watcher_ref)
   V("watcherUnref", bare_fs_watcher_unref)
+
+  V("statWatcherInit", bare_fs_stat_watcher_init)
+  V("statWatcherStart", bare_fs_stat_watcher_start)
+  V("statWatcherClose", bare_fs_stat_watcher_close)
+  V("statWatcherRef", bare_fs_stat_watcher_ref)
+  V("statWatcherUnref", bare_fs_stat_watcher_unref)
 #undef V
 
 #define V(name) \

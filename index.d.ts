@@ -284,6 +284,35 @@ export class Watcher {
 }
 
 /**
+ * Options for `fs.watchFile()`. `persistent` defaults to `true` (if `false`, the watcher is
+ * `unref()`'d immediately so it does not keep the process alive). `interval` defaults to `5007`
+ * and is how often the file is polled, in milliseconds.
+ */
+export interface StatWatcherOptions {
+  persistent?: boolean
+  interval?: number
+}
+
+export interface StatWatcherEvents extends EventMap {
+  change: [curr: Stats, prev: Stats]
+  /** Emitted once the watcher has stopped watching. */
+  stop: []
+}
+
+export interface StatWatcher extends EventEmitter<StatWatcherEvents> {
+  /** Stop watching for further changes. Once stopped, a `stop` event is emitted. */
+  stop(): void
+  /** Prevent the event loop from exiting while the watcher is active. */
+  ref(): this
+  /** Allow the event loop to exit even if the watcher is still active. */
+  unref(): this
+}
+
+export class StatWatcher {
+  private constructor(path: string, opts: StatWatcherOptions)
+}
+
+/**
  * Check whether the file at `filepath` is accessible. `mode` defaults to `fs.constants.F_OK`.
  * @param mode - Defaults to `fs.constants.F_OK` (existence only); may also combine `R_OK`, `W_OK`,
  * and/or `X_OK`.
@@ -1354,6 +1383,31 @@ export function watch(
   filepath: Path,
   cb: (eventType: WatcherEventType, filename: string | null) => void
 ): Watcher<string>
+
+/**
+ * Watch a file for changes by polling it at a fixed interval. Returns a `StatWatcher` object. The
+ * `callback` is called with `(curr, prev)`, the current and the previous `Stats` of the file,
+ * each time it changes. If the file does not exist, or is removed, `curr` has all of its fields
+ * set to zero. Watching the same file more than once reuses the same `StatWatcher`. Prefer
+ * `fs.watch()` where possible as it does not rely on polling.
+ * @param opts - `persistent` defaults to `true`; `interval` defaults to `5007` milliseconds.
+ * @param cb - Called with `(curr, prev)` on each change; equivalent to listening for the
+ * `StatWatcher`'s `'change'` event.
+ */
+export function watchFile(
+  filepath: Path,
+  opts: StatWatcherOptions,
+  cb: (curr: Stats, prev: Stats) => void
+): StatWatcher
+
+export function watchFile(filepath: Path, cb: (curr: Stats, prev: Stats) => void): StatWatcher
+
+/**
+ * Stop watching a file for changes. If `cb` is specified only that listener is removed, otherwise
+ * all listeners are removed. The `StatWatcher` is stopped once it has no listeners left.
+ * @param cb - A listener previously passed to `fs.watchFile()`.
+ */
+export function unwatchFile(filepath: Path, cb?: (curr: Stats, prev: Stats) => void): void
 
 /**
  * Write `data` to a file descriptor. When `data` is a string, the signature is
