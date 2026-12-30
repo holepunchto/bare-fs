@@ -482,7 +482,12 @@ function writevSync(fd, buffers, pos = -1) {
   }
 }
 
-async function stat(filepath, cb) {
+async function stat(filepath, opts, cb) {
+  if (typeof opts === 'function') {
+    cb = opts
+    opts = {}
+  }
+
   filepath = toNamespacedPath(filepath)
 
   const req = FileRequest.borrow()
@@ -494,7 +499,7 @@ async function stat(filepath, cb) {
 
     await req
 
-    st = new Stats(...binding.requestResultStat(req.handle))
+    st = createStats(req.handle, opts)
   } catch (e) {
     err = new FileError(e.message, { operation: 'stat', code: e.code, path: filepath })
   } finally {
@@ -504,7 +509,7 @@ async function stat(filepath, cb) {
   return done(err, st, cb)
 }
 
-function statSync(filepath) {
+function statSync(filepath, opts) {
   filepath = toNamespacedPath(filepath)
 
   const req = FileRequest.borrow()
@@ -512,7 +517,7 @@ function statSync(filepath) {
   try {
     binding.statSync(req.handle, filepath)
 
-    return new Stats(...binding.requestResultStat(req.handle))
+    return createStats(req.handle, opts)
   } catch (e) {
     throw new FileError(e.message, { operation: 'stat', code: e.code, path: filepath })
   } finally {
@@ -520,7 +525,12 @@ function statSync(filepath) {
   }
 }
 
-async function lstat(filepath, cb) {
+async function lstat(filepath, opts, cb) {
+  if (typeof opts === 'function') {
+    cb = opts
+    opts = {}
+  }
+
   filepath = toNamespacedPath(filepath)
 
   const req = FileRequest.borrow()
@@ -532,7 +542,7 @@ async function lstat(filepath, cb) {
 
     await req
 
-    st = new Stats(...binding.requestResultStat(req.handle))
+    st = createStats(req.handle, opts)
   } catch (e) {
     err = new FileError(e.message, { operation: 'lstat', code: e.code, path: filepath })
   } finally {
@@ -542,7 +552,7 @@ async function lstat(filepath, cb) {
   return done(err, st, cb)
 }
 
-function lstatSync(filepath) {
+function lstatSync(filepath, opts) {
   filepath = toNamespacedPath(filepath)
 
   const req = FileRequest.borrow()
@@ -550,7 +560,7 @@ function lstatSync(filepath) {
   try {
     binding.lstatSync(req.handle, filepath)
 
-    return new Stats(...binding.requestResultStat(req.handle))
+    return createStats(req.handle, opts)
   } catch (e) {
     throw new FileError(e.message, { operation: 'lstat', code: e.code, path: filepath })
   } finally {
@@ -558,7 +568,12 @@ function lstatSync(filepath) {
   }
 }
 
-async function fstat(fd, cb) {
+async function fstat(fd, opts, cb) {
+  if (typeof opts === 'function') {
+    cb = opts
+    opts = {}
+  }
+
   const req = FileRequest.borrow()
 
   let st
@@ -568,7 +583,7 @@ async function fstat(fd, cb) {
 
     await req
 
-    st = new Stats(...binding.requestResultStat(req.handle))
+    st = createStats(req.handle, opts)
   } catch (e) {
     err = new FileError(e.message, { operation: 'fstat', code: e.code, fd })
   } finally {
@@ -578,13 +593,13 @@ async function fstat(fd, cb) {
   return done(err, st, cb)
 }
 
-function fstatSync(fd) {
+function fstatSync(fd, opts) {
   const req = FileRequest.borrow()
 
   try {
     binding.fstatSync(req.handle, fd)
 
-    return new Stats(...binding.requestResultStat(req.handle))
+    return createStats(req.handle, opts)
   } catch (e) {
     throw new FileError(e.message, { operation: 'fstat', code: e.code, fd })
   } finally {
@@ -2249,32 +2264,55 @@ class Stats {
   }
 
   isDirectory() {
-    return (this.mode & constants.S_IFMT) === constants.S_IFDIR
+    return (Number(this.mode) & constants.S_IFMT) === constants.S_IFDIR
   }
 
   isFile() {
-    return (this.mode & constants.S_IFMT) === constants.S_IFREG
+    return (Number(this.mode) & constants.S_IFMT) === constants.S_IFREG
   }
 
   isBlockDevice() {
-    return (this.mode & constants.S_IFMT) === constants.S_IFBLK
+    return (Number(this.mode) & constants.S_IFMT) === constants.S_IFBLK
   }
 
   isCharacterDevice() {
-    return (this.mode & constants.S_IFMT) === constants.S_IFCHR
+    return (Number(this.mode) & constants.S_IFMT) === constants.S_IFCHR
   }
 
   isFIFO() {
-    return (this.mode & constants.S_IFMT) === constants.S_IFIFO
+    return (Number(this.mode) & constants.S_IFMT) === constants.S_IFIFO
   }
 
   isSymbolicLink() {
-    return (this.mode & constants.S_IFMT) === constants.S_IFLNK
+    return (Number(this.mode) & constants.S_IFMT) === constants.S_IFLNK
   }
 
   isSocket() {
-    return (this.mode & constants.S_IFMT) === constants.S_IFSOCK
+    return (Number(this.mode) & constants.S_IFMT) === constants.S_IFSOCK
   }
+}
+
+class BigIntStats extends Stats {
+  constructor(...fields) {
+    super(...fields.slice(0, 10), ...fields.slice(10, 14).map(Number))
+
+    this.atimeMs = fields[10]
+    this.mtimeMs = fields[11]
+    this.ctimeMs = fields[12]
+    this.birthtimeMs = fields[13]
+    this.atimeNs = fields[14]
+    this.mtimeNs = fields[15]
+    this.ctimeNs = fields[16]
+    this.birthtimeNs = fields[17]
+  }
+}
+
+function createStats(handle, opts) {
+  const bigint = Boolean(opts && opts.bigint)
+
+  const fields = binding.requestResultStat(handle, bigint)
+
+  return bigint ? new BigIntStats(...fields) : new Stats(...fields)
 }
 
 class StatFs {
