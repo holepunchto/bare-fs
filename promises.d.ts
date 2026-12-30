@@ -19,6 +19,7 @@ import {
   RmOptions,
   StatFs,
   Stats,
+  BigIntStats,
   Watcher,
   WatcherOptions,
   WriteFileOptions,
@@ -88,6 +89,8 @@ interface FileHandle extends EventEmitter<FileHandleEvents>, AsyncDisposable {
 
   /** Get the status of a file. Returns a `Stats` object. */
   stat(): Promise<Stats>
+
+  stat(opts: { bigint: true }): Promise<BigIntStats>
 
   /**
    * Change the permissions of a file. `mode` may be a numeric mode or a string that will be parsed
@@ -217,6 +220,8 @@ export function link(src: Path, dst: Path): Promise<void>
  * it refers to.
  */
 export function lstat(filepath: Path): Promise<Stats>
+
+export function lstat(filepath: Path, opts: { bigint: true }): Promise<BigIntStats>
 
 /**
  * Create a directory at `filepath`.
@@ -413,6 +418,8 @@ export function rm(filepath: Path, opts?: RmOptions): Promise<void>
 export function rmdir(filepath: Path): Promise<void>
 
 export function stat(filepath: Path): Promise<Stats>
+
+export function stat(filepath: Path, opts: { bigint: true }): Promise<BigIntStats>
 
 /** Get filesystem statistics. Returns a `StatFs` object. */
 export function statfs(filepath: Path): Promise<StatFs>

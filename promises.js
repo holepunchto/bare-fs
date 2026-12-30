@@ -43,8 +43,8 @@ class FileHandle extends EventEmitter {
     }
   }
 
-  async stat() {
-    return fs.fstat(this.fd)
+  async stat(opts) {
+    return fs.fstat(this.fd, opts)
   }
 
   async chmod(mode) {

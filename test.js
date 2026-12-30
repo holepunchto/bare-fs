@@ -1852,3 +1852,45 @@ async function withDir(t, path, create = true) {
 
   return path
 }
+
+test('stat, bigint', async (t) => {
+  const file = await withFile(t, 'test/fixtures/foo.txt', 'foo\n')
+
+  const plain = await fs.promises.lstat(file)
+  const exact = await fs.promises.lstat(file, { bigint: true })
+
+  t.is(typeof exact.ino, 'bigint')
+  t.is(typeof exact.dev, 'bigint')
+  t.is(Number(exact.ino), plain.ino)
+  t.is(exact.size, 4n)
+  t.is(exact.mtimeMs, BigInt(plain.mtimeMs))
+  t.is(exact.mtimeNs / 1000000n, exact.mtimeMs)
+  t.ok(exact.isFile())
+  t.absent(exact.isDirectory())
+
+  const handle = await fs.promises.open(file, 'r')
+  t.teardown(() => handle.close())
+
+  const held = await handle.stat({ bigint: true })
+  t.is(held.ino, exact.ino, 'the handle and the path agree')
+  t.is(held.dev, exact.dev)
+
+  t.is(fs.statSync(file, { bigint: true }).ino, exact.ino)
+  t.is(fs.lstatSync(file, { bigint: true }).ino, exact.ino)
+  t.is(fs.fstatSync(handle.fd, { bigint: true }).ino, exact.ino)
+  t.is(typeof fs.statSync(file).ino, 'number', 'numbers by default')
+})
+
+test('stat, bigint with a callback', async (t) => {
+  t.plan(2)
+
+  const file = await withFile(t, 'test/fixtures/foo.txt', 'foo\n')
+
+  fs.stat(file, { bigint: true }, (err, st) => {
+    t.is(typeof st.ino, 'bigint', err ? err.message : 'options and callback')
+  })
+
+  fs.stat(file, (err, st) => {
+    t.is(typeof st.ino, 'number', err ? err.message : 'callback alone')
+  })
+})

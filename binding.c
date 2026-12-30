@@ -360,21 +360,83 @@ bare_fs__create_stat(js_env_t *env, const uv_stat_t *stat) {
   return result;
 }
 
+// File ids are 64 bits (NTFS uses all of them), which a Number cannot hold.
+static inline js_value_t *
+bare_fs__create_bigint_stat(js_env_t *env, const uv_stat_t *stat) {
+  int err;
+
+  js_value_t *result;
+  err = js_create_array_with_length(env, 18, &result);
+  assert(err == 0);
+
+  uint32_t i = 0;
+
+#define V(property) \
+  { \
+    js_value_t *value; \
+    err = js_create_bigint_uint64(env, stat->st_##property, &value); \
+    assert(err == 0); \
+\
+    err = js_set_element(env, result, i++, value); \
+    assert(err == 0); \
+  }
+  V(dev)
+  V(mode)
+  V(nlink)
+  V(uid)
+  V(gid)
+  V(rdev)
+  V(blksize)
+  V(ino)
+  V(size)
+  V(blocks)
+#undef V
+
+#define V(property, per_second, nanos_per_unit) \
+  { \
+    uv_timespec_t time = stat->st_##property; \
+\
+    js_value_t *value; \
+    err = js_create_bigint_int64(env, (int64_t) time.tv_sec * per_second + time.tv_nsec / nanos_per_unit, &value); \
+    assert(err == 0); \
+\
+    err = js_set_element(env, result, i++, value); \
+    assert(err == 0); \
+  }
+  V(atim, 1000, 1000000)
+  V(mtim, 1000, 1000000)
+  V(ctim, 1000, 1000000)
+  V(birthtim, 1000, 1000000)
+  V(atim, 1000000000, 1)
+  V(mtim, 1000000000, 1)
+  V(ctim, 1000000000, 1)
+  V(birthtim, 1000000000, 1)
+#undef V
+
+  return result;
+}
+
 static js_value_t *
 bare_fs_request_result_stat(js_env_t *env, js_callback_info_t *info) {
   int err;
 
-  size_t argc = 1;
-  js_value_t *argv[1];
+  size_t argc = 2;
+  js_value_t *argv[2];
 
   err = js_get_callback_info(env, info, &argc, argv, NULL, NULL);
   assert(err == 0);
 
-  assert(argc == 1);
+  assert(argc == 2);
 
   bare_fs_req_t *req;
   err = js_get_arraybuffer_info(env, argv[0], (void **) &req, NULL);
   assert(err == 0);
+
+  bool bigint;
+  err = js_get_value_bool(env, argv[1], &bigint);
+  assert(err == 0);
+
+  if (bigint) return bare_fs__create_bigint_stat(env, &req->handle.statbuf);
 
   return bare_fs__create_stat(env, &req->handle.statbuf);
 }

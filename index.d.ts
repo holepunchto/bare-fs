@@ -159,6 +159,44 @@ export class Stats {
   )
 }
 
+export interface StatOptions {
+  /** Return `BigInt` values, so that 64 bit fields such as `ino` are exact. */
+  bigint?: boolean
+}
+
+export interface BigIntStats {
+  readonly dev: bigint
+  readonly mode: bigint
+  readonly nlink: bigint
+  readonly uid: bigint
+  readonly gid: bigint
+  readonly rdev: bigint
+  readonly blksize: bigint
+  readonly ino: bigint
+  readonly size: bigint
+  readonly blocks: bigint
+  readonly atimeMs: bigint
+  readonly mtimeMs: bigint
+  readonly ctimeMs: bigint
+  readonly birthtimeMs: bigint
+  readonly atimeNs: bigint
+  readonly mtimeNs: bigint
+  readonly ctimeNs: bigint
+  readonly birthtimeNs: bigint
+  readonly atime: Date
+  readonly mtime: Date
+  readonly ctime: Date
+  readonly birthtime: Date
+
+  isDirectory(): boolean
+  isFile(): boolean
+  isBlockDevice(): boolean
+  isCharacterDevice(): boolean
+  isFIFO(): boolean
+  isSymbolicLink(): boolean
+  isSocket(): boolean
+}
+
 export interface StatFs {
   readonly type: number
   readonly bsize: number
@@ -479,9 +517,19 @@ export function fdatasyncSync(fd: number): void
 /** Get the status of a file by its file descriptor. Returns a `Stats` object. */
 export function fstat(fd: number): Promise<Stats>
 
+export function fstat(fd: number, opts: { bigint: true }): Promise<BigIntStats>
+
+export function fstat(
+  fd: number,
+  opts: { bigint: true },
+  cb: Callback<[stats: BigIntStats | null]>
+): void
+
 export function fstat(fd: number, cb: Callback<[stats: Stats | null]>): void
 
 export function fstatSync(fd: number): Stats
+
+export function fstatSync(fd: number, opts: { bigint: true }): BigIntStats
 
 /**
  * Flush all modified in-core data of the file referred by its file descriptor to the disk device.
@@ -517,9 +565,19 @@ export function lchownSync(filepath: Path, uid: number, gid: number): void
  */
 export function lstat(filepath: Path): Promise<Stats>
 
+export function lstat(filepath: Path, opts: { bigint: true }): Promise<BigIntStats>
+
+export function lstat(
+  filepath: Path,
+  opts: { bigint: true },
+  cb: Callback<[stats: BigIntStats | null]>
+): void
+
 export function lstat(filepath: Path, cb: Callback<[stats: Stats | null]>): void
 
 export function lstatSync(filepath: Path): Stats
+
+export function lstatSync(filepath: Path, opts: { bigint: true }): BigIntStats
 
 /**
  * Change the access and modification times of a file. Times may be numbers (seconds since epoch) or
@@ -1290,9 +1348,19 @@ export function rmdirSync(filepath: Path): void
 /** Get the status of a file. Returns a `Stats` object. */
 export function stat(filepath: Path): Promise<Stats>
 
+export function stat(filepath: Path, opts: { bigint: true }): Promise<BigIntStats>
+
+export function stat(
+  filepath: Path,
+  opts: { bigint: true },
+  cb: Callback<[stats: BigIntStats | null]>
+): void
+
 export function stat(filepath: Path, cb: Callback<[stats: Stats | null]>): void
 
 export function statSync(filepath: Path): Stats
+
+export function statSync(filepath: Path, opts: { bigint: true }): BigIntStats
 
 /** Get filesystem statistics. Returns a `StatFs` object. */
 export function statfs(filepath: Path): Promise<StatFs>
